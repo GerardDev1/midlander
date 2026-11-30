@@ -1,0 +1,31 @@
+{
+  "bundle": {
+    "fileAssociations": [
+      {
+        "ext": [
+          "midlander"
+        ],
+        "name": "Midlander Script",
+        "description": "Midlander Script",
+        "role": "Editor",
+        "rank": "Owner",
+        "mimeType": "application/x-midlander",
+        "exportedType": {
+          "identifier": "com.gerarddev1.midlander.script",
+          "conformsTo": [
+            "public.data",
+            "public.content"
+          ]
+        }
+      },
+      {
+        "ext": [
+          "fadein"
+        ],
+        "name": "Fade In Script",
+        "role": "Viewer",
+        "rank": "Alternate"
+      }
+    ]
+  }
+}
