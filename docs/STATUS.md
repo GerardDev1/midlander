@@ -53,7 +53,7 @@ Assumptions still to confirm with the golden test script: minimum 2 lines each s
 
 ### App shell: not yet (still true after Phase 3)
 
-- Double-clicking a .fadein in Finder, Open Recent, more than one script at a time.
+- Open Recent, more than one script at a time.
 - A bundled screenplay font (uses Courier New, Courier Prime or Courier from the system).
 - Code signing and notarisation (ad-hoc signed only; first launch needs right-click > Open).
 
@@ -82,6 +82,7 @@ Midlander is now a writer, not just a viewer. Design: `docs/decisions/0003-edito
 | New / Save / Save As | ✅ | Midlander's own `.midlander` format (a zip with the script as JSON). Saves are atomic (temporary file, then rename) |
 | Fade In scripts stay untouched | ✅ | A script opened from .fadein is never written to: the first save asks for a new .midlander file. The shell refuses to write anything but .midlander |
 | Unsaved changes | ✅ | Window title shows "Edited"; New, Open, Close, Quit and closing the window ask Save / Don't Save / Cancel. Undoing back to the saved state clears "Edited" |
+| Opening scripts from Finder / Explorer | 🟡 | `.midlander` files belong to Midlander: double-click, drop on the Dock icon, or Open With. On a Mac, Midlander is also listed under Open With for `.fadein` files without becoming their default app (Fade In stays the default). If a script is opened while another has unsaved changes, Midlander asks first. Tested on Linux (launching with a file, and handing a file to the running app); **still to be confirmed on a Mac** |
 | Status bar | ✅ | Page of the caret, current element, scene count, Edited, zoom |
 | Menus | ✅ | File (New, Open, Close, Save, Save As), Edit (Undo, Redo, Cut, Copy, Paste, Select All), View (zoom), Format (elements, Bold, Italic, Underline). Items are disabled when they can't do anything |
 | Tests | ✅ | 43 unit tests (`npm test`), 18 browser tests run with Mac and with Windows key bindings (`npm run test:e2e`, Google Chrome), 5 Rust tests. Also tried in the real desktop app on Linux |
@@ -102,6 +103,6 @@ Layout results are kept per paragraph and only changed pages are redrawn. Produc
 
 - Editing the title page (it's shown, read-only). Comes with Document > Title Page.
 - Dual dialogue, Find/Replace, Navigator, Format/Roster panel, Go To, Preferences (Phase 4); autosave and backups, .fadein/FDX/Fountain export, PDF (Phase 5).
-- Open Recent, several scripts at once, double-clicking a script in Finder.
+- Open Recent, several scripts at once.
 - Strikethrough and highlight shortcuts (formatting from files is shown; the commands come later).
 - Accents (Option+E then E, and press-and-hold) are handled, tested with simulated keyboard events; please check them on your Mac. The not-yet-finished part of a composed character (the accent after Option+E) isn't shown until the letter is typed.

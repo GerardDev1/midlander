@@ -111,6 +111,9 @@ export async function connectShell(h: ShellHandlers): Promise<() => void> {
       }
     }),
   ]);
+  // Now that we're listening, receive any script the system asked to open
+  // (e.g. the one double-clicked in Finder to launch Midlander).
+  await invoke('shell_ready');
   return () => offs.forEach((off) => off());
 }
 
