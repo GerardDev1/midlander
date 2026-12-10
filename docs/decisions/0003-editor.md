@@ -25,3 +25,11 @@ ProseMirror edits through the browser's `contenteditable`, which wraps lines wit
 - Input methods work through the hidden field, but the not-yet-committed part of a composition (e.g. the accent after Option+E, before the letter) isn't drawn on the page until it's committed.
 - Right-to-left text and proportional fonts aren't supported by this design. Neither is part of screenplay formatting.
 - If the layout gets slow on very long scripts, the next step is incremental pagination from the edited page onwards (spec §5.10).
+
+## Addendum (2026-11-30): opening .midlander files from the system
+
+Saved scripts couldn't be opened by double-clicking, because the app didn't declare the .midlander type. Now:
+
+- `tauri.conf.json` declares `.midlander` (an exported type `com.gerarddev1.midlander.script` on macOS; Editor, Owner).
+- `tauri.macos.conf.json` additionally lists `.fadein` with rank Alternate, so Midlander appears under Open With but never becomes Fade In files' default app. Windows doesn't register `.fadein` at all: its installer would make Midlander the default, which would change how Gerard's Fade In files open.
+- Files arrive through macOS's open-document events, or as a launch argument on Windows and Linux; a second copy started by a double-click hands its file to the running app (single-instance plugin) and quits. Files that arrive before the interface is listening wait until it calls `shell_ready`.

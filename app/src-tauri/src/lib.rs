@@ -157,6 +157,55 @@ pub fn write_midlander(path: &Path, json: &str) -> Result<(), String> {
     result
 }
 
+/// Scripts the system asked Midlander to open (double-clicked in Finder or
+/// Explorer, dropped on the Dock icon, "Open With"). They wait here until the
+/// interface is listening, so a script that launches the app isn't lost.
+#[derive(Default)]
+struct OpenRequests {
+    ready: Mutex<bool>,
+    pending: Mutex<Vec<PathBuf>>,
+}
+
+fn send_script(app: &AppHandle, path: &Path) {
+    let _ = match read_script(path) {
+        Ok(script) => app.emit("script-opened", script),
+        Err(message) => app.emit("script-open-failed", message),
+    };
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+fn request_open(app: &AppHandle, path: PathBuf) {
+    let Some(requests) = app.try_state::<OpenRequests>() else { return };
+    if *requests.ready.lock().unwrap() {
+        send_script(app, &path);
+    } else {
+        requests.pending.lock().unwrap().push(path);
+    }
+}
+
+/// Script files among command-line arguments (how Windows passes a double-clicked file).
+fn scripts_in_args<I: IntoIterator<Item = String>>(args: I) -> Vec<PathBuf> {
+    args.into_iter()
+        .skip(1)
+        .map(PathBuf::from)
+        .filter(|p| kind_of(p).is_some())
+        .collect()
+}
+
+/// Called by the interface once it is listening for opened scripts.
+#[tauri::command]
+fn shell_ready(app: AppHandle, requests: State<'_, OpenRequests>) {
+    *requests.ready.lock().unwrap() = true;
+    let pending: Vec<PathBuf> = std::mem::take(&mut *requests.pending.lock().unwrap());
+    // Midlander shows one script at a time, so only the last one asked for is opened.
+    if let Some(path) = pending.last() {
+        send_script(&app, path);
+    }
+}
+
 fn emit_menu(app: &AppHandle, id: &str) {
     let _ = app.emit("menu", id);
 }
@@ -344,12 +393,30 @@ fn has_unsaved_changes(app: &AppHandle) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // On Windows and Linux, double-clicking a script while Midlander is running
+    // starts a second copy; it hands the file to the running one and quits.
+    #[cfg(any(windows, target_os = "linux"))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+        for path in scripts_in_args(args) {
+            request_open(app, path);
+        }
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+    }));
+    let app = builder
         .plugin(tauri_plugin_dialog::init())
+        .manage(OpenRequests::default())
         .setup(|app| {
             let (menu, shell) = build_menu(app.handle())?;
             app.set_menu(menu)?;
             app.manage(shell);
+            // A script double-clicked to launch Midlander (Windows and Linux pass it as an argument).
+            for path in scripts_in_args(std::env::args()) {
+                request_open(app.handle(), path);
+            }
             Ok(())
         })
         // Every menu command is carried out by the interface, which knows about
@@ -364,18 +431,30 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![open_script, load_script, save_script, set_menu_state, quit_app])
+        .invoke_handler(tauri::generate_handler![open_script, load_script, save_script, set_menu_state, quit_app, shell_ready])
         .build(tauri::generate_context!())
         .expect("error while starting Midlander");
 
-    app.run(|app, event| {
+    app.run(|app, event| match event {
         // Quitting another way (e.g. from the Dock) also asks about unsaved changes.
-        if let RunEvent::ExitRequested { api, code: None, .. } = event {
+        RunEvent::ExitRequested { api, code: None, .. } => {
             if has_unsaved_changes(app) {
                 api.prevent_exit();
                 emit_menu(app, "quit");
             }
         }
+        // macOS: a script double-clicked in Finder, dropped on the Dock icon or opened with "Open With".
+        #[cfg(target_os = "macos")]
+        RunEvent::Opened { urls } => {
+            for url in urls {
+                if let Ok(path) = url.to_file_path() {
+                    if kind_of(&path).is_some() {
+                        request_open(app, path);
+                    }
+                }
+            }
+        }
+        _ => {}
     });
 }
 
@@ -453,6 +532,17 @@ mod tests {
             .filter(|e| e.file_name().to_string_lossy().contains(".saving-"))
             .collect();
         assert!(leftovers.is_empty());
+    }
+
+    #[test]
+    fn finds_scripts_among_launch_arguments() {
+        let args = ["midlander", "--flag", "C:\\Scripts\\Draft.midlander", "notes.txt", "/x/Old.FADEIN"].map(String::from);
+        assert_eq!(
+            scripts_in_args(args),
+            vec![PathBuf::from("C:\\Scripts\\Draft.midlander"), PathBuf::from("/x/Old.FADEIN")]
+        );
+        // The program's own path is never treated as a script.
+        assert!(scripts_in_args(["/Apps/x.midlander".to_string()]).is_empty());
     }
 
     #[test]
