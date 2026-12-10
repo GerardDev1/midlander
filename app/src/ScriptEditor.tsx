@@ -42,6 +42,7 @@ import { blockText } from '../../packages/core/src/index.ts';
 import { onPhone, type MenuCommand } from './bridge.ts';
 import {
   buildRenderModel,
+  phoneDocument,
   caretPlace,
   hitTest,
   lineEdge,
@@ -112,13 +113,26 @@ interface Props {
   blocked?: boolean;
   /** Changes when the page should take the keyboard back (e.g. after a toolbar button on a phone). */
   focusKey?: number;
+  /** 'pages': the printed pages. 'phone': the script reflowed to the screen width at full size. */
+  view?: 'pages' | 'phone';
 }
 
-export function ScriptEditor({ state, apply, zoom, runCommand, onStatus, blocked = false, focusKey = 0 }: Props) {
-  const prevModel = useRef<RenderModel | null>(null);
-  const model = useMemo(() => buildRenderModel(state.doc, prevModel.current), [state.doc]);
-  prevModel.current = model;
+export function ScriptEditor({ state, apply, zoom, runCommand, onStatus, blocked = false, focusKey = 0, view = 'pages' }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
+  // The phone writing view follows the screen width (and rotation).
+  const [screenW, setScreenW] = useState(() => (typeof window === 'undefined' ? 400 : window.innerWidth));
+  useEffect(() => {
+    const sc = scroller.current;
+    if (!sc || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => setScreenW(sc.clientWidth));
+    ro.observe(sc);
+    return () => ro.disconnect();
+  }, []);
+  const phone = view === 'phone';
+  const layoutDoc = useMemo(() => (phone ? phoneDocument(state.doc, screenW, zoom) : state.doc), [phone, state.doc, screenW, zoom]);
+  const prevModel = useRef<RenderModel | null>(null);
+  const model = useMemo(() => buildRenderModel(layoutDoc, prevModel.current, phone), [layoutDoc, phone]);
+  prevModel.current = model;
   const input = useRef<HTMLTextAreaElement>(null);
   const caretEl = useRef<HTMLDivElement>(null);
   const pageEls = useRef<(HTMLElement | null)[]>([]);
@@ -162,8 +176,9 @@ export function ScriptEditor({ state, apply, zoom, runCommand, onStatus, blocked
   const rects = useMemo(() => selectionRects(model, state.sel), [model, state.sel]);
 
   useEffect(() => {
-    onStatus({ page: pageOf(model, state.doc, state.sel.head), element: currentElement(state) });
-  }, [model, state, onStatus]);
+    // The writing view has no pages, so it reports none.
+    onStatus({ page: phone ? -1 : pageOf(model, state.doc, state.sel.head), element: currentElement(state) });
+  }, [model, state, onStatus, phone]);
 
   /** Applies an edit or caret move made from the keyboard. */
   const update = useCallback(
@@ -537,9 +552,9 @@ export function ScriptEditor({ state, apply, zoom, runCommand, onStatus, blocked
   // Phones start scrolled to the left edge of the text, which the starting zoom fits to the screen.
   useLayoutEffect(() => {
     const sc = scroller.current;
-    if (onPhone && sc) sc.scrollLeft = Math.max(0, modelRef.current.marginLeft * PX_PER_IN * zoom - 6);
-    // Only when the zoom changes; scrolling sideways by hand is left alone.
-  }, [zoom]);
+    if (onPhone && sc) sc.scrollLeft = phone ? 0 : Math.max(0, modelRef.current.marginLeft * PX_PER_IN * zoom - 6);
+    // Only when the zoom or view changes; scrolling sideways by hand is left alone.
+  }, [zoom, phone]);
 
   useLayoutEffect(() => {
     if (!scrollToCaret.current) return;
@@ -585,7 +600,7 @@ export function ScriptEditor({ state, apply, zoom, runCommand, onStatus, blocked
   const collapsed = isCollapsed(state.sel);
 
   return (
-    <div className="pages" ref={scroller} onMouseDown={onMouseDown}>
+    <div className={phone ? 'pages writing' : 'pages'} ref={scroller} onMouseDown={onMouseDown}>
       {model.pages.map((p, i) => {
         const here = caret?.page === i;
         const pageRects = rects.some((r) => r.page === i) ? rects.filter((r) => r.page === i) : NO_RECTS;

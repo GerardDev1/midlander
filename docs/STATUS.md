@@ -113,10 +113,10 @@ Asked for on 2026-12-10: Midlander on Android phones as well as macOS 12 and Win
 
 | Item | Status | Notes |
 |---|---|---|
-| Android build | 🟡 | GitHub Actions job producing `Midlander.apk` (ARM phones, Android 7+). Written, but **not yet run**: this session lost push access to the repository before the first build |
+| Android build | ✅ | GitHub Actions job producing `Midlander.apk` (ARM phones, Android 7+). Installs and runs on Gerard's phone |
 | Signing | 🟡 | Temporary key per build unless the repository secrets `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` are set; then updates install over each other |
 | Toolbar for phones | ✅ | New, Open, Save, element list (instead of Tab and Cmd+1–7), Undo, Redo, B/I/U, zoom, Fit. Tested in a phone-sized browser |
-| Readable starting zoom | ✅ | Text column fits the screen width |
+| Writing view | ✅ | Phones open with the script reflowed to the screen at full-size text (16 px); "Pages" shows the printed pages, "Writing" goes back; A−/A+ change text size. Toolbar wraps onto two rows. Added after Gerard's first phone test (text too small, toolbar cut off) |
 | On-screen keyboard input | ✅ | Composed words shown as typed; Return and Backspace from input events. Tested with simulated Gboard-style events, not yet on a phone |
 | Open and Save on Android | 🟡 | System file picker (content:// addresses); never writes .fadein. Compiles only on GitHub; untested |
 | Not yet on phones | ⬜ | Cut/Copy/Paste, selecting with a finger, autosave (save before switching apps: Android may close Midlander in the background), Google Play |

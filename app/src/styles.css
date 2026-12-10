@@ -112,7 +112,8 @@ button.secondary:focus-visible { outline: 3px solid rgba(47, 93, 80, 0.4); outli
 
 /* Phone toolbar: the commands that live in the menu bar on a computer. */
 .toolbar {
-  display: flex; align-items: center; gap: 4px; padding: 6px 8px; overflow-x: auto;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px;
+  padding-top: max(6px, env(safe-area-inset-top));
   background: var(--bar); border-bottom: 1px solid var(--line); flex: none;
   -webkit-overflow-scrolling: touch;
 }
@@ -123,7 +124,11 @@ button.secondary:focus-visible { outline: 3px solid rgba(47, 93, 80, 0.4); outli
 @media (prefers-color-scheme: dark) { .toolbar button, .toolbar select { background: #2c2c2a; } }
 .toolbar button:disabled { opacity: 0.4; }
 .toolbar button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
-.toolbar .sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 4px; flex: none; }
+.toolbar .sep { display: none; }
 .toolbar select { padding-right: 4px; }
 .phone .pages { padding-top: 12px; }
 .phone .status { padding: 4px 10px; gap: 8px; }
+
+/* Phone writing view: one continuous sheet the width of the screen. */
+.pages.writing { padding: 0; }
+.pages.writing .page { box-shadow: none; margin-bottom: 0 !important; min-height: 100%; }

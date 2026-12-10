@@ -142,13 +142,73 @@ function samePage(a: RenderPage, b: RenderPage): boolean {
 /**
  * Lays out the document. Pages that come out exactly as in `previous` keep
  * their old objects, so the page view only redraws pages that changed.
+ * `continuous` (the phone writing view) makes each page only as tall as its text.
  */
-export function buildRenderModel(doc: ScreenplayDocument, previous?: RenderModel | null): RenderModel {
+export function buildRenderModel(doc: ScreenplayDocument, previous?: RenderModel | null, continuous = false): RenderModel {
   const model = buildFresh(doc);
   if (previous) {
     model.pages = model.pages.map((p, i) => (previous.pages[i] && samePage(previous.pages[i], p) ? previous.pages[i] : p));
   }
+  if (continuous) {
+    const last = model.editLines.reduce((n, l) => Math.max(n, l.line), 1);
+    model.heightIn = model.marginTop + (last + 3) * model.lineHeight;
+  }
   return model;
+}
+
+// ---------------------------------------------------------------------------
+// Phone writing view
+
+const PHONE_PAD_PX = 10;
+const scaledStyles = new WeakMap<object, Map<number, ScreenplayDocument['styles']>>();
+const scaledSettings = new WeakMap<object, Map<string, ScreenplayDocument['settings']>>();
+
+/**
+ * The document laid out for a phone screen: the same paragraphs, with the
+ * text column narrowed to the screen at full-size type and every element's
+ * indents shrunk in proportion. Midlander's own layout engine still does all
+ * the line breaking, so the caret and clicks work exactly as on pages. One
+ * continuous page, no page header; the title page is left to the page view.
+ */
+export function phoneDocument(doc: ScreenplayDocument, screenWidthPx: number, zoom: number): ScreenplayDocument {
+  const s = doc.settings;
+  const cpi = 10;
+  const fullCols = (s.pageWidth - s.marginLeft - s.marginRight) * cpi;
+  const charPx = (96 / cpi) * zoom;
+  const cols = Math.max(20, Math.min(fullCols, Math.floor((screenWidthPx - 2 * PHONE_PAD_PX) / charPx)));
+  const k = Math.round((cols / fullCols) * 1000) / 1000;
+  const padIn = PHONE_PAD_PX / (96 * zoom);
+
+  let byK = scaledStyles.get(doc.styles);
+  if (!byK) scaledStyles.set(doc.styles, (byK = new Map()));
+  let styles = byK.get(k);
+  if (!styles) {
+    styles = doc.styles.map((st) => ({
+      ...st,
+      ...(st.leftIndent !== undefined ? { leftIndent: st.leftIndent * k } : {}),
+      ...(st.rightIndent !== undefined ? { rightIndent: st.rightIndent * k } : {}),
+    }));
+    byK.set(k, styles);
+  }
+
+  let byKey = scaledSettings.get(s);
+  if (!byKey) scaledSettings.set(s, (byKey = new Map()));
+  const key = `${k}|${padIn}`;
+  let settings = byKey.get(key);
+  if (!settings) {
+    settings = {
+      ...s,
+      marginLeft: padIn,
+      marginRight: padIn,
+      pageWidth: 2 * padIn + (cols + 0.5) / cpi,
+      marginTop: 0.15,
+      marginBottom: 0.15,
+      pageHeight: 100_000,
+      pageHeader: '',
+    };
+    byKey.set(key, settings);
+  }
+  return { ...doc, styles, settings, titlePage: [] };
 }
 
 function buildFresh(doc: ScreenplayDocument): RenderModel {
