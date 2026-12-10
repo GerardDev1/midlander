@@ -453,10 +453,15 @@ describe('editor on an Android phone (simulated)', () => {
     await page.tap('text=New Script');
     await page.waitForSelector('.page');
     assert.ok(await page.locator('.toolbar').isVisible());
-    // The text column fits the screen, so the starting zoom is below 100%.
-    assert.ok(!(await page.locator('.status').innerText()).includes('100%'));
+    // Every toolbar button is on screen (the toolbar wraps rather than running off the edge).
+    for (const b of await page.locator('.toolbar button, .toolbar select').all()) {
+      const box = (await b.boundingBox())!;
+      assert.ok(box.x >= 0 && box.x + box.width <= 412, 'toolbar control fits the screen');
+    }
 
     for (const [w, sep] of [['int.', ' '], ['pier', ' '], ['-', ' '], ['dawn', '']]) await typeWord(page, w, sep);
+    // The writing view: full-size text.
+    assert.equal(await page.locator('.page .line').first().evaluate((el) => getComputedStyle(el).fontSize), '16px');
     await keyboardInput(page, 'insertLineBreak');
     for (const [w, sep] of [['Gulls', ' '], ['argue', ' '], ['loduly', '']]) await typeWord(page, w, sep);
     for (let i = 0; i < 4; i++) await keyboardInput(page, 'deleteContentBackward');
@@ -477,6 +482,10 @@ describe('editor on an Android phone (simulated)', () => {
     await page.touchscreen.tap(box.x + 5 * charW + charW * 0.1, box.y + box.height / 2);
     await typeWord(page, '!');
     assert.equal((await shape(page))[1], 'Action: Gulls! argue loudly.');
+    assert.equal(await page.evaluate(() => document.querySelector('.pages')!.scrollWidth <= document.querySelector('.pages')!.clientWidth), true);
+    // "Pages" shows the printed pages, with page numbers in the status bar.
+    await page.tap('text=Pages');
+    assert.ok((await page.locator('.status').innerText()).includes('Page 1'));
     assert.deepEqual((page as Page & { errors: string[] }).errors, []);
     await page.context().close();
   });

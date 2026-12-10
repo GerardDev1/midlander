@@ -48,7 +48,9 @@ export function App() {
   const [file, setFile] = useState<FileInfo | null>(null);
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [zoom, setZoom] = useState(onPhone ? fitTextZoom() : 1);
+  // Phones open in the writing view (full-size text reflowed to the screen); the page view is a tap away.
+  const [view, setView] = useState<'pages' | 'phone'>(onPhone ? 'phone' : 'pages');
+  const [zoom, setZoom] = useState(1);
   const [focusKey, setFocusKey] = useState(0);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [status, setStatus] = useState({ page: 0, element: '' });
@@ -249,8 +251,11 @@ export function App() {
                 runCommand(cmd, 'ui');
                 setFocusKey((k) => k + 1);
               }}
-              fit={() => {
-                setZoom(fitTextZoom(editor));
+              view={view}
+              toggleView={() => {
+                const next = view === 'phone' ? 'pages' : 'phone';
+                setView(next);
+                setZoom(next === 'pages' ? fitTextZoom(editor) : 1);
                 setFocusKey((k) => k + 1);
               }}
             />
@@ -264,6 +269,7 @@ export function App() {
             onStatus={setStatus}
             blocked={!!prompt}
             focusKey={focusKey}
+            view={view}
           />
           <StatusBar editor={editor} page={pageLabel} element={status.element} zoom={zoom} dirty={dirty} />
         </>
@@ -285,7 +291,7 @@ function StatusBar({ editor, page, element, zoom, dirty }: { editor: EditorState
   const pageNo = counts.hasTitle ? page : page + 1;
   return (
     <footer className="status">
-      <span>{pageNo === 0 ? 'Title page' : `Page ${pageNo}`}</span>
+      {page >= 0 && <span>{pageNo === 0 ? 'Title page' : `Page ${pageNo}`}</span>}
       <span>{element === 'Normal Text' ? 'Unformatted Text' : element}</span>
       <span>
         {counts.scenes} {counts.scenes === 1 ? 'scene' : 'scenes'}
@@ -375,10 +381,24 @@ const PHONE_ELEMENTS: [string, string][] = [
 
 /**
  * On a phone there is no menu bar, so the commands from the File, Edit,
- * View and Format menus are here. (Tab isn't on phone keyboards: the element
- * list does its job.)
+ * View and Format menus are here, wrapping onto a second row so all are
+ * visible. (Tab isn't on phone keyboards: the element list does its job.)
+ * "Pages" switches to the printed pages; "Writing" back to text reflowed to
+ * the screen.
  */
-function PhoneToolbar({ editor, element, run, fit }: { editor: EditorState; element: string; run(cmd: Command): void; fit(): void }) {
+function PhoneToolbar({
+  editor,
+  element,
+  run,
+  view,
+  toggleView,
+}: {
+  editor: EditorState;
+  element: string;
+  run(cmd: Command): void;
+  view: 'pages' | 'phone';
+  toggleView(): void;
+}) {
   // Tapping a button mustn't take the keyboard away from the page.
   const keep = (e: React.MouseEvent | React.PointerEvent) => e.preventDefault();
   const shown = element === 'Normal Text' ? 'Unformatted Text' : element;
@@ -419,14 +439,14 @@ function PhoneToolbar({ editor, element, run, fit }: { editor: EditorState; elem
         U
       </button>
       <span className="sep" />
-      <button type="button" aria-label="Zoom out" onMouseDown={keep} onClick={() => run('zoom-out')}>
-        −
+      <button type="button" aria-label={view === 'phone' ? 'Smaller text' : 'Zoom out'} onMouseDown={keep} onClick={() => run('zoom-out')}>
+        {view === 'phone' ? 'A−' : '−'}
       </button>
-      <button type="button" aria-label="Zoom in" onMouseDown={keep} onClick={() => run('zoom-in')}>
-        +
+      <button type="button" aria-label={view === 'phone' ? 'Larger text' : 'Zoom in'} onMouseDown={keep} onClick={() => run('zoom-in')}>
+        {view === 'phone' ? 'A+' : '+'}
       </button>
-      <button type="button" onMouseDown={keep} onClick={fit}>
-        Fit
+      <button type="button" onMouseDown={keep} onClick={toggleView}>
+        {view === 'phone' ? 'Pages' : 'Writing'}
       </button>
     </nav>
   );
