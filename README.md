@@ -2,14 +2,14 @@
 
 A professional desktop screenwriting application for macOS and Windows, designed to feel instantly familiar to writers who know Fade In.
 
-**Status:** Phase 3. You can write a screenplay the Fade In way (elements, Enter/Tab flow, Fade In's shortcuts, autocomplete, live pagination with (MORE) and (cont'd), undo) and save it as a Midlander script. Fade In scripts open for editing and are never overwritten. Panels, Find and the Navigator come in Phase 4.
+**Status:** Phase 3. You can write a screenplay the Fade In way (elements, Enter/Tab flow, Fade In's shortcuts, autocomplete, live pagination with (MORE) and (cont'd), undo) and save it as a Midlander script. Fade In scripts open for editing and are never overwritten. Panels, Find and the Navigator come in Phase 4. Runs on macOS 12 or later and Windows; an Android build is being set up (see `docs/STATUS.md`).
 
 ## Trying the app
 
 Builds are made by GitHub Actions on every change to `main`:
 
 1. Open the repository's **Actions** tab, then the latest **Build app** run.
-2. Under **Artifacts**, download **Midlander-macos** (or **Midlander-windows**) and unzip it.
+2. Under **Artifacts**, download **Midlander-macos** (or **Midlander-windows**, or **Midlander-android**) and unzip it.
 3. On a Mac, open the `.dmg` and drag Midlander to Applications.
 4. The app isn't notarised by Apple yet, so the first time, **right-click Midlander > Open**, then **Open** again. After that it opens normally.
 
