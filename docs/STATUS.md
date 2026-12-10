@@ -85,7 +85,7 @@ Midlander is now a writer, not just a viewer. Design: `docs/decisions/0003-edito
 | Opening scripts from Finder / Explorer | 🟡 | `.midlander` files belong to Midlander: double-click, drop on the Dock icon, or Open With. On a Mac, Midlander is also listed under Open With for `.fadein` files without becoming their default app (Fade In stays the default). If a script is opened while another has unsaved changes, Midlander asks first. Tested on Linux (launching with a file, and handing a file to the running app); **still to be confirmed on a Mac** |
 | Status bar | ✅ | Page of the caret, current element, scene count, Edited, zoom |
 | Menus | ✅ | File (New, Open, Close, Save, Save As), Edit (Undo, Redo, Cut, Copy, Paste, Select All), View (zoom), Format (elements, Bold, Italic, Underline). Items are disabled when they can't do anything |
-| Tests | ✅ | 43 unit tests (`npm test`), 18 browser tests run with Mac and with Windows key bindings (`npm run test:e2e`, Google Chrome), 5 Rust tests. Also tried in the real desktop app on Linux |
+| Tests | ✅ | 43 unit tests (`npm test`), 19 browser tests run with Mac and with Windows key bindings and one as an Android phone (`npm run test:e2e`, Google Chrome), 5 Rust tests. Also tried in the real desktop app on Linux |
 
 ### Performance
 
@@ -106,3 +106,19 @@ Layout results are kept per paragraph and only changed pages are redrawn. Produc
 - Open Recent, several scripts at once.
 - Strikethrough and highlight shortcuts (formatting from files is shown; the commands come later).
 - Accents (Option+E then E, and press-and-hold) are handled, tested with simulated keyboard events; please check them on your Mac. The not-yet-finished part of a composed character (the accent after Option+E) isn't shown until the letter is typed.
+
+## Android (first build; not yet tried on a phone)
+
+Asked for on 2026-12-10: Midlander on Android phones as well as macOS 12 and Windows. Design: `docs/decisions/0004-android.md`.
+
+| Item | Status | Notes |
+|---|---|---|
+| Android build | 🟡 | GitHub Actions job producing `Midlander.apk` (ARM phones, Android 7+). Written, but **not yet run**: this session lost push access to the repository before the first build |
+| Signing | 🟡 | Temporary key per build unless the repository secrets `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` are set; then updates install over each other |
+| Toolbar for phones | ✅ | New, Open, Save, element list (instead of Tab and Cmd+1–7), Undo, Redo, B/I/U, zoom, Fit. Tested in a phone-sized browser |
+| Readable starting zoom | ✅ | Text column fits the screen width |
+| On-screen keyboard input | ✅ | Composed words shown as typed; Return and Backspace from input events. Tested with simulated Gboard-style events, not yet on a phone |
+| Open and Save on Android | 🟡 | System file picker (content:// addresses); never writes .fadein. Compiles only on GitHub; untested |
+| Not yet on phones | ⬜ | Cut/Copy/Paste, selecting with a finger, autosave (save before switching apps: Android may close Midlander in the background), Google Play |
+| macOS 12 and Windows | ✅ | Unchanged; all desktop tests pass. Pages wider than the window can now be scrolled to their left edge |
+

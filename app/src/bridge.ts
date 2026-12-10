@@ -67,7 +67,15 @@ export interface SavedScript {
   path?: string;
 }
 
+/** True inside the Midlander app (desktop or Android), false in a plain browser. */
 export const inDesktopApp = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
+/**
+ * True on a phone or tablet: no menu bar, an on-screen keyboard, touch. The
+ * interface then shows its own toolbar for the commands that live in the
+ * desktop menus.
+ */
+export const onPhone = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
 const parse = (raw: RawScript): OpenedScript => ({
   name: raw.name,
@@ -172,7 +180,8 @@ let lastMenuState = '';
 /** Keeps the window title and menu items (Close, Save, Undo…) in step with the UI. */
 export async function updateShell(title: string, state: MenuState): Promise<void> {
   document.title = title;
-  if (!inDesktopApp) return;
+  // Phones have no window title or menu bar to update.
+  if (!inDesktopApp || onPhone) return;
   const key = JSON.stringify([title, state]);
   if (key === lastMenuState) return;
   lastMenuState = key;

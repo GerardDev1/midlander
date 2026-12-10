@@ -51,9 +51,12 @@ button.primary {
 @media (prefers-color-scheme: dark) { button.primary { color: #10201b; } }
 button.primary:focus-visible { outline: 3px solid rgba(47, 93, 80, 0.4); outline-offset: 2px; }
 
-.pages { flex: 1; overflow: auto; padding: 24px 0 0; display: flex; flex-direction: column; align-items: center; }
+/* Pages are centred with auto margins (not align-items: center) so a page wider
+   than the window can still be scrolled to its left edge. */
+.pages { flex: 1; overflow: auto; padding: 24px 0 0; display: flex; flex-direction: column; align-items: flex-start; }
 .page {
-  position: relative; flex: none; background: var(--page); color: #000;
+  position: relative; flex: none; background: var(--page); color: #000; margin-left: auto; margin-right: auto;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 0 0 1px rgba(0, 0, 0, 0.04);
 }
 .line { position: absolute; white-space: pre; }
@@ -106,3 +109,21 @@ button.secondary:focus-visible { outline: 3px solid rgba(47, 93, 80, 0.4); outli
 .modal-buttons { display: flex; gap: 8px; align-items: center; }
 .modal-buttons .spacer { flex: 1; }
 .modal-buttons button { font-size: 13px; padding: 5px 14px; }
+
+/* Phone toolbar: the commands that live in the menu bar on a computer. */
+.toolbar {
+  display: flex; align-items: center; gap: 4px; padding: 6px 8px; overflow-x: auto;
+  background: var(--bar); border-bottom: 1px solid var(--line); flex: none;
+  -webkit-overflow-scrolling: touch;
+}
+.toolbar button, .toolbar select {
+  font: inherit; font-size: 14px; min-height: 36px; padding: 4px 10px; border-radius: 6px; flex: none;
+  border: 1px solid var(--line); background: var(--page); color: var(--ink);
+}
+@media (prefers-color-scheme: dark) { .toolbar button, .toolbar select { background: #2c2c2a; } }
+.toolbar button:disabled { opacity: 0.4; }
+.toolbar button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.toolbar .sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 4px; flex: none; }
+.toolbar select { padding-right: 4px; }
+.phone .pages { padding-top: 12px; }
+.phone .status { padding: 4px 10px; gap: 8px; }
