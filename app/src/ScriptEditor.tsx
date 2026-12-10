@@ -14,6 +14,7 @@ import {
   currentElement,
   deleteBackward,
   deleteForward,
+  deleteSelection,
   deleteTo,
   enter,
   fragmentText,
@@ -38,7 +39,7 @@ import {
   type Pos,
 } from '../../packages/editor/src/index.ts';
 import { blockText } from '../../packages/core/src/index.ts';
-import type { MenuCommand } from './bridge.ts';
+import { onPhone, type MenuCommand } from './bridge.ts';
 import {
   buildRenderModel,
   caretPlace,
@@ -55,6 +56,12 @@ import {
 const PX_PER_IN = 96;
 const PAGE_GAP_PX = 24;
 const CLIPBOARD_TYPE = 'application/x-midlander-fragment+json';
+/**
+ * On phones the hidden field always holds a couple of spaces before the
+ * caret. On-screen keyboards only send Backspace when there is something to
+ * delete, so without them Backspace would do nothing.
+ */
+const PHONE_BUFFER = '  ';
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
 export type Command = MenuCommand | 'open';
@@ -103,9 +110,11 @@ interface Props {
   onStatus(status: { page: number; element: string }): void;
   /** True while a dialog is open over the page. */
   blocked?: boolean;
+  /** Changes when the page should take the keyboard back (e.g. after a toolbar button on a phone). */
+  focusKey?: number;
 }
 
-export function ScriptEditor({ state, apply, zoom, runCommand, onStatus, blocked = false }: Props) {
+export function ScriptEditor({ state, apply, zoom, runCommand, onStatus, blocked = false, focusKey = 0 }: Props) {
   const prevModel = useRef<RenderModel | null>(null);
   const model = useMemo(() => buildRenderModel(state.doc, prevModel.current), [state.doc]);
   prevModel.current = model;
@@ -117,8 +126,22 @@ export function ScriptEditor({ state, apply, zoom, runCommand, onStatus, blocked
   const scrollToCaret = useRef(false);
   const composing = useRef(false);
   const lastComposed = useRef<{ text: string; at: number } | null>(null);
+  // The latest state, updated as soon as an edit is made rather than at the
+  // next render: input methods can send several events in a row (a finished
+  // word, then a space) and each must build on the one before.
   const stateRef = useRef(state);
-  stateRef.current = state;
+  const rendered = useRef(state);
+  if (rendered.current !== state) {
+    rendered.current = state;
+    stateRef.current = state;
+  }
+  const applyNow = useCallback(
+    (next: EditorState) => {
+      stateRef.current = next;
+      apply(next);
+    },
+    [apply],
+  );
   const modelRef = useRef(model);
   modelRef.current = model;
 
@@ -131,6 +154,8 @@ export function ScriptEditor({ state, apply, zoom, runCommand, onStatus, blocked
   const sug = useMemo(() => (sugOn && !dismissed ? suggestions(state) : null), [state, sugOn, dismissed]);
   const sugKey = sug ? `${sug.block}:${sug.from}:${sug.items.join('|')}` : '';
   useEffect(() => setSugIndex(0), [sugKey]);
+  const sugRef = useRef({ sug, index: sugIndex });
+  sugRef.current = { sug, index: sugIndex };
 
   const u = PX_PER_IN * zoom;
   const caret = useMemo(() => caretPlace(model, state.doc, state.sel.head), [model, state.doc, state.sel.head]);
@@ -151,9 +176,9 @@ export function ScriptEditor({ state, apply, zoom, runCommand, onStatus, blocked
       } else setSugOn(false);
       scrollToCaret.current = true;
       setBlinkKey((k) => k + 1);
-      apply(next);
+      applyNow(next);
     },
-    [apply],
+    [applyNow],
   );
 
   // ---- keyboard -----------------------------------------------------------
@@ -238,12 +263,10 @@ export function ScriptEditor({ state, apply, zoom, runCommand, onStatus, blocked
       }
       case 'Enter': {
         handled();
-        if (sug && !shift && !mod) return update(acceptSuggestion(s, sug, sugIndex), { typing: true });
         if (e.altKey) return; // Option+Enter is full screen in Fade In (comes with the interface work).
         if (mod && shift) return; // Insert Element list: not built yet.
         if (mod) return update(setElement(s, 'Scene Heading'));
-        if (shift) return update(softReturn(s));
-        return update(enter(s));
+        return pressEnter(shift);
       }
       case 'Tab': {
         handled();
@@ -272,6 +295,18 @@ export function ScriptEditor({ state, apply, zoom, runCommand, onStatus, blocked
     }
   };
 
+  /** Enter (or the on-screen keyboard's Return): accept a suggestion, or start the next element. */
+  const pressEnter = useCallback(
+    (shift: boolean) => {
+      const s = stateRef.current;
+      const { sug: open, index } = sugRef.current;
+      if (open && !shift) return update(acceptSuggestion(s, open, index), { typing: true });
+      if (shift) return update(softReturn(s));
+      return update(enter(s));
+    },
+    [update],
+  );
+
   // Typed characters arrive as "beforeinput"; the hidden field itself is never changed.
   useEffect(() => {
     const ta = input.current;
@@ -298,25 +333,76 @@ export function ScriptEditor({ state, apply, zoom, runCommand, onStatus, blocked
         update(insertText(s, data), { typing: true });
         return;
       }
+      // On-screen keyboards often send Return and Backspace only as input
+      // events, not as key presses (hardware keys are handled in onKeyDown).
+      const s = stateRef.current;
+      switch (e.inputType) {
+        case 'insertLineBreak':
+        case 'insertParagraph':
+          e.preventDefault();
+          return pressEnter(false);
+        case 'deleteContentBackward':
+          e.preventDefault();
+          return update(deleteBackward(s), { typing: true });
+        case 'deleteWordBackward':
+          e.preventDefault();
+          return update(deleteBackward(s, 'word'), { typing: true });
+        case 'deleteContentForward':
+          e.preventDefault();
+          return update(deleteForward(s));
+        case 'deleteWordForward':
+          e.preventDefault();
+          return update(deleteForward(s, 'word'));
+        case 'deleteSoftLineBackward':
+        case 'deleteHardLineBackward':
+          e.preventDefault();
+          return update(deleteTo(s, lineEdge(modelRef.current, s.doc, s.sel.head, -1)));
+      }
       // Paste, cut and drag-and-drop are handled by their own events; everything
-      // else (the field's own undo, line breaks…) is ignored.
+      // else (the field's own undo…) is ignored.
       if (e.inputType !== 'insertFromPaste' && e.inputType !== 'deleteByCut') e.preventDefault();
     };
+    // Changes the field made anyway (some keyboards' input can't be cancelled) are undone.
+    const onInput = () => {
+      if (!composing.current) syncField();
+    };
     ta.addEventListener('beforeinput', onBeforeInput);
-    return () => ta.removeEventListener('beforeinput', onBeforeInput);
-  }, [update]);
+    ta.addEventListener('input', onInput);
+    return () => {
+      ta.removeEventListener('beforeinput', onBeforeInput);
+      ta.removeEventListener('input', onInput);
+    };
+  }, [update, pressEnter]);
 
+  /**
+   * Composed text (accents on a Mac, whole words on Android keyboards, other
+   * alphabets) is shown on the page as it's composed, then committed as one
+   * edit when the input method finishes.
+   */
+  const compositionBase = useRef<EditorState | null>(null);
   const onCompositionStart = () => {
     composing.current = true;
+    const s = stateRef.current;
+    compositionBase.current = isCollapsed(s.sel) ? s : (deleteSelection(s) ?? s);
+    setSugOn(false);
+  };
+  const onCompositionUpdate = (e: React.CompositionEvent<HTMLTextAreaElement>) => {
+    const base = compositionBase.current;
+    if (!base) return;
+    applyNow(e.data ? pasteText(base, e.data) : base);
   };
   const onCompositionEnd = (e: React.CompositionEvent<HTMLTextAreaElement>) => {
     composing.current = false;
+    const base = compositionBase.current ?? stateRef.current;
+    compositionBase.current = null;
     const data = e.data;
-    if (input.current) input.current.value = '';
     if (data) {
       lastComposed.current = { text: data, at: performance.now() };
-      update(insertText(stateRef.current, data), { typing: true });
+      update(insertText(base, data), { typing: true });
+    } else {
+      update(base);
     }
+    syncField();
   };
 
   // ---- clipboard ----------------------------------------------------------
@@ -357,12 +443,22 @@ export function ScriptEditor({ state, apply, zoom, runCommand, onStatus, blocked
   };
 
   // Keep the hidden field holding the selected text, so the system's Copy and Cut are available.
-  useLayoutEffect(() => {
+  function syncField() {
     const ta = input.current;
-    if (!ta || composing.current) return;
-    const text = isCollapsed(state.sel) ? '' : fragmentText(state, selectedFragment(state)).slice(0, 100_000);
+    if (!ta) return;
+    const s = stateRef.current;
+    if (isCollapsed(s.sel)) {
+      const text = onPhone ? PHONE_BUFFER : '';
+      if (ta.value !== text) ta.value = text;
+      if (document.activeElement === ta) ta.setSelectionRange(text.length, text.length);
+      return;
+    }
+    const text = fragmentText(s, selectedFragment(s)).slice(0, 100_000);
     if (ta.value !== text) ta.value = text;
     if (document.activeElement === ta) ta.select();
+  }
+  useLayoutEffect(() => {
+    if (!composing.current) syncField();
   }, [state]);
 
   // ---- mouse --------------------------------------------------------------
@@ -404,8 +500,8 @@ export function ScriptEditor({ state, apply, zoom, runCommand, onStatus, blocked
     let anchorSel = { anchor: p, head: p };
     if (e.detail === 2) anchorSel = wordAt(s, p);
     else if (e.detail >= 3) anchorSel = paragraphAt(s, p.block);
-    if (e.shiftKey) apply(moveTo(s, p, true));
-    else apply(select(s, anchorSel));
+    if (e.shiftKey) applyNow(moveTo(s, p, true));
+    else applyNow(select(s, anchorSel));
 
     const startSel = e.shiftKey ? { anchor: s.sel.anchor, head: p } : anchorSel;
     const onMove = (ev: MouseEvent) => {
@@ -421,7 +517,7 @@ export function ScriptEditor({ state, apply, zoom, runCommand, onStatus, blocked
       const before = cmpPos(q, startSel.anchor) < 0;
       const { anchor, head } = startSel;
       const [lo, hi] = cmpPos(anchor, head) <= 0 ? [anchor, head] : [head, anchor];
-      apply(select(cur, before ? { anchor: hi, head: q } : { anchor: lo, head: cmpPos(q, hi) > 0 ? q : hi }));
+      applyNow(select(cur, before ? { anchor: hi, head: q } : { anchor: lo, head: cmpPos(q, hi) > 0 ? q : hi }));
     };
     const onUp = () => {
       window.removeEventListener('mousemove', onMove);
@@ -436,7 +532,14 @@ export function ScriptEditor({ state, apply, zoom, runCommand, onStatus, blocked
   // Take the keyboard when the page appears and whenever a dialog over it closes.
   useLayoutEffect(() => {
     if (!blocked) input.current?.focus({ preventScroll: true });
-  }, [blocked]);
+  }, [blocked, focusKey]);
+
+  // Phones start scrolled to the left edge of the text, which the starting zoom fits to the screen.
+  useLayoutEffect(() => {
+    const sc = scroller.current;
+    if (onPhone && sc) sc.scrollLeft = Math.max(0, modelRef.current.marginLeft * PX_PER_IN * zoom - 6);
+    // Only when the zoom changes; scrolling sideways by hand is left alone.
+  }, [zoom]);
 
   useLayoutEffect(() => {
     if (!scrollToCaret.current) return;
@@ -519,11 +622,15 @@ export function ScriptEditor({ state, apply, zoom, runCommand, onStatus, blocked
         style={{ left: inputPos.left, top: inputPos.top, fontSize: (12 / 72) * u }}
         onKeyDown={onKeyDown}
         onCompositionStart={onCompositionStart}
+        onCompositionUpdate={onCompositionUpdate}
         onCompositionEnd={onCompositionEnd}
         onCopy={onCopy}
         onCut={onCut}
         onPaste={onPaste}
-        onFocus={() => setFocused(true)}
+        onFocus={() => {
+          setFocused(true);
+          syncField();
+        }}
         onBlur={() => setFocused(false)}
       />
       {sug && (

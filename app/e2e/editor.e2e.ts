@@ -414,3 +414,70 @@ for (const platform of ['mac', 'pc'] as const) {
     });
   });
 }
+
+describe('editor on an Android phone (simulated)', () => {
+  const UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36';
+
+  async function openPhone(): Promise<Page> {
+    const ctx = await browser!.newContext({ viewport: { width: 412, height: 860 }, userAgent: UA, isMobile: true, hasTouch: true });
+    const page = await ctx.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    (page as Page & { errors: string[] }).errors = errors;
+    await page.goto(url);
+    return page;
+  }
+
+  /** What an on-screen keyboard like Gboard sends: each word is composed, then committed, then the space typed. */
+  const typeWord = (page: Page, word: string, after = '') =>
+    page.evaluate(
+      ([w, sep]) => {
+        const ta = document.querySelector('.input-sink')!;
+        ta.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+        let sofar = '';
+        for (const ch of w) {
+          sofar += ch;
+          ta.dispatchEvent(new CompositionEvent('compositionupdate', { bubbles: true, data: sofar }));
+        }
+        ta.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: sofar }));
+        if (sep) ta.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'insertText', data: sep }));
+      },
+      [word, after],
+    );
+  const keyboardInput = (page: Page, inputType: string) =>
+    page.evaluate((t) => document.querySelector('.input-sink')!.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: t })), inputType);
+
+  test('toolbar instead of menus; words, Return and Backspace from the on-screen keyboard; tap to move the caret', async (t) => {
+    if (!browser) return t.skip('Google Chrome is not installed');
+    const page = await openPhone();
+    await page.tap('text=New Script');
+    await page.waitForSelector('.page');
+    assert.ok(await page.locator('.toolbar').isVisible());
+    // The text column fits the screen, so the starting zoom is below 100%.
+    assert.ok(!(await page.locator('.status').innerText()).includes('100%'));
+
+    for (const [w, sep] of [['int.', ' '], ['pier', ' '], ['-', ' '], ['dawn', '']]) await typeWord(page, w, sep);
+    await keyboardInput(page, 'insertLineBreak');
+    for (const [w, sep] of [['Gulls', ' '], ['argue', ' '], ['loduly', '']]) await typeWord(page, w, sep);
+    for (let i = 0; i < 4; i++) await keyboardInput(page, 'deleteContentBackward');
+    await typeWord(page, 'udly.');
+    await keyboardInput(page, 'insertParagraph');
+    await page.selectOption('select[aria-label=Element]', 'element-3');
+    await typeWord(page, 'mara');
+    await keyboardInput(page, 'insertLineBreak');
+    await typeWord(page, 'Hush.');
+    assert.deepEqual(await shape(page), ['Scene Heading: int. pier - dawn', 'Action: Gulls argue loudly.', 'Character: mara', 'Dialogue: Hush.']);
+
+    await page.tap('button[aria-label=Undo]');
+    assert.deepEqual((await shape(page)).slice(-1), ['Dialogue: ']);
+
+    const line = page.locator('.page .line', { hasText: 'Gulls' }).first();
+    const box = (await line.boundingBox())!;
+    const charW = box.width / (await line.innerText()).length;
+    await page.touchscreen.tap(box.x + 5 * charW + charW * 0.1, box.y + box.height / 2);
+    await typeWord(page, '!');
+    assert.equal((await shape(page))[1], 'Action: Gulls! argue loudly.');
+    assert.deepEqual((page as Page & { errors: string[] }).errors, []);
+    await page.context().close();
+  });
+});

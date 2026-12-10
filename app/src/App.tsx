@@ -14,6 +14,7 @@ import {
 import {
   connectShell,
   inDesktopApp,
+  onPhone,
   quitApp,
   saveScript,
   showOpenDialog,
@@ -47,7 +48,8 @@ export function App() {
   const [file, setFile] = useState<FileInfo | null>(null);
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [zoom, setZoom] = useState(1);
+  const [zoom, setZoom] = useState(onPhone ? fitTextZoom() : 1);
+  const [focusKey, setFocusKey] = useState(0);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [status, setStatus] = useState({ page: 0, element: '' });
 
@@ -228,7 +230,7 @@ export function App() {
 
   const pageLabel = status.page;
   return (
-    <div className="shell">
+    <div className={onPhone ? 'shell phone' : 'shell'}>
       {error && (
         <div className="banner" role="alert">
           <span>{error}</span>
@@ -239,7 +241,30 @@ export function App() {
       )}
       {editor && file ? (
         <>
-          <ScriptEditor key={loadId} state={editor} apply={apply} zoom={zoom} runCommand={runCommand} onStatus={setStatus} blocked={!!prompt} />
+          {onPhone && (
+            <PhoneToolbar
+              editor={editor}
+              element={status.element}
+              run={(cmd) => {
+                runCommand(cmd, 'ui');
+                setFocusKey((k) => k + 1);
+              }}
+              fit={() => {
+                setZoom(fitTextZoom(editor));
+                setFocusKey((k) => k + 1);
+              }}
+            />
+          )}
+          <ScriptEditor
+            key={loadId}
+            state={editor}
+            apply={apply}
+            zoom={zoom}
+            runCommand={runCommand}
+            onStatus={setStatus}
+            blocked={!!prompt}
+            focusKey={focusKey}
+          />
           <StatusBar editor={editor} page={pageLabel} element={status.element} zoom={zoom} dirty={dirty} />
         </>
       ) : (
@@ -288,7 +313,7 @@ function StartScreen({ onNew, onOpen }: { onNew: () => void; onOpen: () => void 
       </div>
       <p className="hint">
         Opens Midlander (.midlander) and Fade In (.fadein) scripts.
-        {inDesktopApp ? ' You can also drag one onto this window.' : ' (Development preview in a browser.)'}
+        {onPhone ? '' : inDesktopApp ? ' You can also drag one onto this window.' : ' (Development preview in a browser.)'}
       </p>
     </main>
   );
@@ -326,5 +351,83 @@ function SavePrompt({ name, onAnswer }: { name: string; onAnswer(choice: 'save' 
         </div>
       </div>
     </div>
+  );
+}
+
+/** Zoom at which the script's text (not the whole page) fills the screen width, so it's readable on a phone. */
+function fitTextZoom(editor?: EditorState | null): number {
+  const st = editor?.doc.settings;
+  const textIn = st ? st.pageWidth - st.marginLeft - st.marginRight : 6;
+  const z = (window.innerWidth - 12) / (Math.max(1, textIn) * 96);
+  return Math.max(0.3, Math.min(1, Math.round(z * 100) / 100));
+}
+
+const PHONE_ELEMENTS: [string, string][] = [
+  ['element-1', 'Scene Heading'],
+  ['element-2', 'Action'],
+  ['element-3', 'Character'],
+  ['element-4', 'Parenthetical'],
+  ['element-5', 'Dialogue'],
+  ['element-6', 'Transition'],
+  ['element-7', 'Shot'],
+  ['element-0', 'Unformatted Text'],
+];
+
+/**
+ * On a phone there is no menu bar, so the commands from the File, Edit,
+ * View and Format menus are here. (Tab isn't on phone keyboards: the element
+ * list does its job.)
+ */
+function PhoneToolbar({ editor, element, run, fit }: { editor: EditorState; element: string; run(cmd: Command): void; fit(): void }) {
+  // Tapping a button mustn't take the keyboard away from the page.
+  const keep = (e: React.MouseEvent | React.PointerEvent) => e.preventDefault();
+  const shown = element === 'Normal Text' ? 'Unformatted Text' : element;
+  return (
+    <nav className="toolbar" aria-label="Script commands">
+      <button type="button" onMouseDown={keep} onClick={() => run('new')}>
+        New
+      </button>
+      <button type="button" onMouseDown={keep} onClick={() => run('open')}>
+        Open
+      </button>
+      <button type="button" onMouseDown={keep} onClick={() => run('save')}>
+        Save
+      </button>
+      <span className="sep" />
+      <select aria-label="Element" value={PHONE_ELEMENTS.find(([, n]) => n === shown)?.[0] ?? ''} onChange={(e) => run(e.target.value as Command)}>
+        {PHONE_ELEMENTS.map(([cmd, name]) => (
+          <option key={cmd} value={cmd}>
+            {name}
+          </option>
+        ))}
+      </select>
+      <span className="sep" />
+      <button type="button" aria-label="Undo" onMouseDown={keep} onClick={() => run('undo')} disabled={!editor.undo.length}>
+        ↶
+      </button>
+      <button type="button" aria-label="Redo" onMouseDown={keep} onClick={() => run('redo')} disabled={!editor.redo.length}>
+        ↷
+      </button>
+      <span className="sep" />
+      <button type="button" aria-label="Bold" onMouseDown={keep} onClick={() => run('bold')} style={{ fontWeight: 700 }}>
+        B
+      </button>
+      <button type="button" aria-label="Italic" onMouseDown={keep} onClick={() => run('italic')} style={{ fontStyle: 'italic' }}>
+        I
+      </button>
+      <button type="button" aria-label="Underline" onMouseDown={keep} onClick={() => run('underline')} style={{ textDecoration: 'underline' }}>
+        U
+      </button>
+      <span className="sep" />
+      <button type="button" aria-label="Zoom out" onMouseDown={keep} onClick={() => run('zoom-out')}>
+        −
+      </button>
+      <button type="button" aria-label="Zoom in" onMouseDown={keep} onClick={() => run('zoom-in')}>
+        +
+      </button>
+      <button type="button" onMouseDown={keep} onClick={fit}>
+        Fit
+      </button>
+    </nav>
   );
 }

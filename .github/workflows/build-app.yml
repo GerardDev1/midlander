@@ -3,6 +3,7 @@ name: Build app
 # Builds downloadable installers:
 #   - macOS: Midlander.dmg (one universal build for Intel and Apple silicon, macOS 12 or later)
 #   - Windows: Midlander setup .exe
+#   - Android: Midlander.apk (phones and tablets with Android 7 or later, installed by hand)
 # Runs on every push to main and every pull request, and can be started by hand from the Actions tab
 # ("Build app" > "Run workflow"). Pushing a tag such as v0.1.0 also attaches
 # the installers to a draft GitHub release.
@@ -68,3 +69,84 @@ jobs:
         run: |
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --title "Midlander $GITHUB_REF_NAME" --notes "See docs/STATUS.md for what this build can do."
           gh release upload "$GITHUB_REF_NAME" ${{ matrix.files }} --clobber
+
+  android:
+    name: android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - name: Install the Android NDK
+        run: |
+          sdkmanager --install "ndk;27.2.12479018" > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+      - run: npm ci
+      - run: npm test
+
+      # The Android project is generated fresh from tauri.conf.json on each build.
+      - name: Prepare the Android project
+        working-directory: app
+        run: |
+          npx tauri android init --ci
+          npx tauri icon src-tauri/icons/icon.png
+
+      - name: Build
+        working-directory: app
+        run: npx tauri android build --apk --target aarch64 --target armv7
+
+      # Android only installs signed apps. With the repository secrets
+      # ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD (key alias
+      # "midlander") every build is signed with the same key, so a new build
+      # installs over the old one. Without them, a temporary key is made for
+      # each build, and the old build has to be uninstalled first.
+      - name: Sign
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -e
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > release.jks
+            PW="$KEYSTORE_PW"
+          else
+            echo "::warning::No signing key in the repository secrets: signing with a temporary key. Uninstall the previous build before installing this one."
+            PW=$(openssl rand -hex 16)
+            keytool -genkeypair -keystore release.jks -alias midlander -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$PW" -keypass "$PW" -dname "CN=Midlander" > /dev/null
+          fi
+          UNSIGNED=$(find app/src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -1)
+          echo "Signing $UNSIGNED"
+          "$BT/zipalign" -f -p 4 "$UNSIGNED" aligned.apk
+          mkdir -p out
+          "$BT/apksigner" sign --ks release.jks --ks-key-alias midlander --ks-pass "pass:$PW" --out out/Midlander.apk aligned.apk
+          "$BT/apksigner" verify out/Midlander.apk
+          rm -f release.jks
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Midlander-android
+          path: out/Midlander.apk
+          if-no-files-found: error
+
+      - name: Attach to draft release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --title "Midlander $GITHUB_REF_NAME" --notes "See docs/STATUS.md for what this build can do."
+          gh release upload "$GITHUB_REF_NAME" out/Midlander.apk --clobber
